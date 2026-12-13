@@ -1,24 +1,14 @@
 {
-  "updated_at": "2026-12-13 16:34:42",
+  "updated_at": "2026-12-13 18:43:49",
   "universe_found": 2426,
-  "active_with_history": 676,
+  "active_with_history": 675,
   "selected_for_scan": 700,
   "max_symbols": 700,
   "scanned": 700,
   "matched": 100,
-  "errors": 0,
+  "errors": 6,
   "selection_method": "۷۰۰ نماد با بیشترین ارزش معاملات بازار",
   "stocks": [
-    {
-      "symbol": "وبملت",
-      "insCode": "778253364357513",
-      "date": 20261212,
-      "volume_ratio": 2.59,
-      "net_real_volume": 4756499582,
-      "net_real_money": 886.136,
-      "buyer_power": 1.66,
-      "money_type": "میلیارد تومان، تخمینی"
-    },
     {
       "symbol": "خگستر",
       "insCode": "48990026850202503",
@@ -70,6 +60,16 @@
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
+      "symbol": "اطلس",
+      "insCode": "11427939669935844",
+      "date": 20261213,
+      "volume_ratio": 1.5,
+      "net_real_volume": 10753130,
+      "net_real_money": 256.569,
+      "buyer_power": 1.02,
+      "money_type": "میلیارد تومان، تخمینی"
+    },
+    {
       "symbol": "سصفها",
       "insCode": "10568944722570445",
       "date": 20261213,
@@ -80,23 +80,23 @@
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
-      "symbol": "وتجارت",
-      "insCode": "63917421733088077",
-      "date": 20261212,
-      "volume_ratio": 1.58,
-      "net_real_volume": 1445434428,
-      "net_real_money": 165.358,
-      "buyer_power": 1.14,
+      "symbol": "منجيل",
+      "insCode": "19239905145688600",
+      "date": 20261213,
+      "volume_ratio": 2.23,
+      "net_real_volume": 22900000,
+      "net_real_money": 104.378,
+      "buyer_power": 32.81,
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
-      "symbol": "هم تراز",
-      "insCode": "51920757918600374",
+      "symbol": "همسنگ",
+      "insCode": "36002472163498476",
       "date": 20261213,
-      "volume_ratio": 5.19,
-      "net_real_volume": 24986863,
-      "net_real_money": 114.53,
-      "buyer_power": 1.65,
+      "volume_ratio": 1.91,
+      "net_real_volume": 30178692,
+      "net_real_money": 101.515,
+      "buyer_power": 3.12,
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
@@ -167,16 +167,6 @@
       "net_real_volume": 168928735,
       "net_real_money": 69.261,
       "buyer_power": 1.59,
-      "money_type": "میلیارد تومان، تخمینی"
-    },
-    {
-      "symbol": "خاورميانه",
-      "insCode": "17256671865959496",
-      "date": 20261212,
-      "volume_ratio": 1.66,
-      "net_real_volume": 62459726,
-      "net_real_money": 66.145,
-      "buyer_power": 1.7,
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
@@ -392,10 +382,10 @@
     {
       "symbol": "داريك",
       "insCode": "71076372178147339",
-      "date": 20261212,
-      "volume_ratio": 1.53,
+      "date": 20261213,
+      "volume_ratio": 2.15,
       "net_real_volume": 5061073,
-      "net_real_money": 22.48,
+      "net_real_money": 22.509,
       "buyer_power": 1.44,
       "money_type": "میلیارد تومان، تخمینی"
     },
@@ -460,6 +450,16 @@
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
+      "symbol": "آساس",
+      "insCode": "66682662312253625",
+      "date": 20261213,
+      "volume_ratio": 1.69,
+      "net_real_volume": 1041001,
+      "net_real_money": 18.277,
+      "buyer_power": 2.19,
+      "money_type": "میلیارد تومان، تخمینی"
+    },
+    {
       "symbol": "خبرگان",
       "insCode": "27639047710974505",
       "date": 20261213,
@@ -520,6 +520,16 @@
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
+      "symbol": "شكيميا",
+      "insCode": "57848902730525508",
+      "date": 20261213,
+      "volume_ratio": 2.37,
+      "net_real_volume": 14817659,
+      "net_real_money": 16.685,
+      "buyer_power": 2.66,
+      "money_type": "میلیارد تومان، تخمینی"
+    },
+    {
       "symbol": "مهر",
       "insCode": "20453559648564964",
       "date": 20261213,
@@ -547,16 +557,6 @@
       "net_real_volume": 26527217,
       "net_real_money": 14.696,
       "buyer_power": 5.46,
-      "money_type": "میلیارد تومان، تخمینی"
-    },
-    {
-      "symbol": "وبهمن",
-      "insCode": "18063426072758458",
-      "date": 20261212,
-      "volume_ratio": 1.67,
-      "net_real_volume": 45689451,
-      "net_real_money": 14.621,
-      "buyer_power": 1.22,
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
@@ -790,16 +790,6 @@
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
-      "symbol": "ستاره",
-      "insCode": "38845574746937458",
-      "date": 20261212,
-      "volume_ratio": 1.76,
-      "net_real_volume": 541589,
-      "net_real_money": 1.275,
-      "buyer_power": 1.49,
-      "money_type": "میلیارد تومان، تخمینی"
-    },
-    {
       "symbol": "جاودان",
       "insCode": "49531112577387255",
       "date": 20261213,
@@ -877,6 +867,16 @@
       "net_real_volume": 104770,
       "net_real_money": 0.274,
       "buyer_power": 1.33,
+      "money_type": "میلیارد تومان، تخمینی"
+    },
+    {
+      "symbol": "نيلي",
+      "insCode": "31188566503248753",
+      "date": 20261213,
+      "volume_ratio": 9.73,
+      "net_real_volume": 208076,
+      "net_real_money": 0.209,
+      "buyer_power": 1.3,
       "money_type": "میلیارد تومان، تخمینی"
     },
     {
