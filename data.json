@@ -1,18 +1,12 @@
 {
-  "stocks": [
-    {
-      "symbol": "57597726475581654",
-      "volume_ratio": 12.26,
-      "net_real_money": 3140,
-      "buyer_power": 1.48,
-      "money_type": "حجم خالص حقیقی، نه ارزش ریالی"
-    },
-    {
-      "symbol": "64726704607252497",
-      "volume_ratio": 1.95,
-      "net_real_money": 778,
-      "buyer_power": 2.08,
-      "money_type": "حجم خالص حقیقی، نه ارزش ریالی"
-    }
-  ]
+  "updated_at": "2026-12-13 13:14:19",
+  "universe_found": 0,
+  "active_with_history": 0,
+  "selected_for_scan": 0,
+  "max_symbols": 700,
+  "scanned": 0,
+  "matched": 0,
+  "errors": 0,
+  "selection_method": "۷۰۰ نماد فعال با بیشترین ارزش معاملات روز",
+  "stocks": []
 }
