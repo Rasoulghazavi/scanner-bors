@@ -1,5 +1,6 @@
 
 import json
+import re
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -48,6 +49,28 @@ def get_symbol(item):
         or item.get("lvc")
         or ""
     ).strip()
+
+
+def is_right_or_option(symbol):
+    """
+    حذف حق‌تقدم و اختیار معامله
+    صندوق‌ها حذف نمی‌شوند.
+    """
+    s = re.sub(r"[\u200c\s]+", "", str(symbol or ""))
+    s = s.replace("ي", "ی").replace("ك", "ک")
+
+    # اختیار معامله
+    if s.startswith("ض"):
+        return True
+
+    if s.startswith("ط") and re.search(r"\d+$", s):
+        return True
+
+    # حق‌تقدم
+    if re.search(r"ح\d*$", s):
+        return True
+
+    return False
 
 
 def load_history(item):
@@ -122,24 +145,32 @@ def main():
     print("کل رکوردهای بازار:", len(records))
 
     unique = {}
+    excluded = 0
 
     for item in records:
         code = str(item.get("insCode", "")).strip()
         symbol = get_symbol(item)
-
-        # ارزش معاملات در ساختار جدید API
         turnover = number(item.get("qtc"))
 
         if turnover <= 0:
             turnover = number(item.get("qTotCap"))
 
-        if code and symbol and turnover > 0:
-            item["_turnover"] = turnover
-            unique[code] = item
+        if not code or not symbol or turnover <= 0:
+            continue
+
+        # حذف حق‌تقدم و اختیار معامله
+        if is_right_or_option(symbol):
+            excluded += 1
+            continue
+
+        # صندوق‌ها در فهرست باقی می‌مانند
+        item["_turnover"] = turnover
+        unique[code] = item
 
     instruments = list(unique.values())
 
-    print("نمادهای دارای شناسه و ارزش:", len(instruments))
+    print("حق‌تقدم و اختیار حذف‌شده:", excluded)
+    print("نمادهای باقی‌مانده:", len(instruments))
 
     # انتخاب ۷۰۰ نماد با بیشترین ارزش معاملات
     instruments.sort(
@@ -149,7 +180,7 @@ def main():
 
     selected = instruments[:MAX_SYMBOLS]
 
-    print("نمادهای منتخب برای بررسی:", len(selected))
+    print("نمادهای منتخب:", len(selected))
     print("دریافت سابقه معاملات...")
 
     candidates = []
@@ -177,7 +208,7 @@ def main():
             if i % 100 == 0:
                 print("بررسی سابقه:", i, "/", len(selected))
 
-    print("نمادهای دارای سابقه معتبر:", len(candidates))
+    print("نمادهای دارای سابقه:", len(candidates))
     print("دریافت اطلاعات حقیقی و حقوقی...")
 
     client_data = get_json(
@@ -253,7 +284,9 @@ def main():
         "scanned": len(selected),
         "matched": len(results),
         "errors": errors,
-        "selection_method": "۷۰۰ نماد با بیشترین ارزش معاملات بازار",
+        "excluded_rights_and_options": True,
+        "funds_included": True,
+        "selection_method": "۷۰۰ نماد با بیشترین ارزش معاملات؛ حذف حق‌تقدم و اختیار معامله؛ حفظ صندوق‌ها",
         "stocks": results
     }
 
