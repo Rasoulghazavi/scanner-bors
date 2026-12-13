@@ -1,1 +1,18 @@
-
+{
+  "stocks": [
+    {
+      "symbol": "57597726475581654",
+      "volume_ratio": 12.26,
+      "net_real_money": 3140,
+      "buyer_power": 1.48,
+      "money_type": "حجم خالص حقیقی، نه ارزش ریالی"
+    },
+    {
+      "symbol": "64726704607252497",
+      "volume_ratio": 1.95,
+      "net_real_money": 778,
+      "buyer_power": 2.08,
+      "money_type": "حجم خالص حقیقی، نه ارزش ریالی"
+    }
+  ]
+}
