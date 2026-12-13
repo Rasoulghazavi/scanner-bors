@@ -1,9 +1,12 @@
+
 import json
 import time
 import urllib.request
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 BASE = "https://cdn.tsetmc.com/api"
+WORKERS = 5
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
@@ -11,116 +14,185 @@ HEADERS = {
 }
 
 def get_json(url):
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=25) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
 
-def find_list(obj):
+def find_records(obj):
+    found = []
+
     if isinstance(obj, list):
-        if obj and isinstance(obj[0], dict):
-            return obj
         for item in obj:
-            result = find_list(item)
-            if result:
-                return result
+            if isinstance(item, dict):
+                if "insCode" in item:
+                    found.append(item)
+                else:
+                    found.extend(find_records(item))
+            elif isinstance(item, (dict, list)):
+                found.extend(find_records(item))
+
     elif isinstance(obj, dict):
         for value in obj.values():
-            result = find_list(value)
-            if result:
-                return result
-    return []
+            if isinstance(value, (dict, list)):
+                found.extend(find_records(value))
+
+    return found
+
+def get_symbol(item):
+    for key in ("lVal18AFC", "lVal30", "lVal18", "lVal14"):
+        value = item.get(key)
+        if value:
+            return str(value).strip()
+    return str(item.get("insCode", ""))
+
+def scan_one(item, client_map):
+    code = str(item["insCode"])
+
+    try:
+        history = get_json(
+            BASE + "/ClosingPrice/GetClosingPriceDailyList/"
+            + code + "/35"
+        )
+
+        rows = find_records(history)
+
+        rows = sorted(
+            rows,
+            key=lambda x: int(x.get("dEven", 0) or 0),
+            reverse=True
+        )
+
+        if len(rows) < 31:
+            return None
+
+        today = rows[0]
+
+        volumes = [
+            float(x.get("qTotTran5J", 0) or 0)
+            for x in rows[1:31]
+        ]
+
+        average = sum(volumes) / 30
+        today_volume = float(today.get("qTotTran5J", 0) or 0)
+
+        if average <= 0:
+            return None
+
+        ratio = today_volume / average
+
+        client = client_map.get(code)
+        if not client:
+            return None
+
+        buy = float(client.get("buy_I_Volume", 0) or 0)
+        sell = float(client.get("sell_I_Volume", 0) or 0)
+
+        buy_count = float(client.get("buy_CountI", 0) or 0)
+        sell_count = float(client.get("sell_CountI", 0) or 0)
+
+        power = 0
+        if buy_count > 0 and sell_count > 0 and sell > 0:
+            power = (buy / buy_count) / (sell / sell_count)
+
+        net_volume = buy - sell
+
+        price = float(today.get("pClosing", 0) or 0)
+
+        # تخمین میلیارد تومان؛ قیمت API بر حسب ریال فرض شده است
+        net_money = net_volume * price / 10_000_000_000
+
+        if ratio < 1.5 or net_volume <= 0 or power < 1:
+            return None
+
+        return {
+            "symbol": get_symbol(item),
+            "insCode": code,
+            "date": today.get("dEven"),
+            "volume_ratio": round(ratio, 2),
+            "net_real_volume": round(net_volume),
+            "net_real_money": round(net_money, 3),
+            "buyer_power": round(power, 2),
+            "money_type": "ارزش ریالی تخمینی، میلیارد تومان"
+        }
+
+    except Exception as e:
+        return {"error": code, "message": str(e)}
 
 def main():
-    print("دریافت فهرست نمادها...")
+    print("دریافت فهرست بازار...")
     market = get_json(BASE + "/ClosingPrice/GetMarketWatch")
-    symbols = find_list(market)
+    records = find_records(market)
 
-    print("تعداد رکوردها:", len(symbols))
+    unique = {}
+    for item in records:
+        code = str(item.get("insCode", ""))
+        if code:
+            unique[code] = item
+
+    instruments = list(unique.values())
+    print("تعداد شناسه‌های دریافتی:", len(instruments))
 
     print("دریافت اطلاعات حقیقی و حقوقی...")
-    clients = get_json(BASE + "/ClientType/GetClientTypeAll")
-    client_list = find_list(clients)
+    clients_data = get_json(BASE + "/ClientType/GetClientTypeAll")
+    clients = find_records(clients_data)
 
     client_map = {
-        str(x.get("insCode")): x
-        for x in client_list
+        str(x["insCode"]): x
+        for x in clients
         if x.get("insCode") is not None
     }
 
+    print("شروع اسکن مرحله‌ای...")
     results = []
+    errors = 0
 
-    for item in symbols[:30]:
-        code = item.get("insCode")
-        if code is None:
-            continue
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        jobs = [
+            pool.submit(scan_one, item, client_map)
+            for item in instruments
+        ]
 
-        try:
-            history = get_json(
-                BASE + "/ClosingPrice/GetClosingPriceDailyList/"
-                + str(code) + "/35"
-            )
+        for number, job in enumerate(as_completed(jobs), 1):
+            result = job.result()
 
-            rows = find_list(history)
-            rows = sorted(
-                rows,
-                key=lambda x: x.get("dEven", 0),
-                reverse=True
-            )
+            if result:
+                if "error" in result:
+                    errors += 1
+                else:
+                    results.append(result)
 
-            if len(rows) < 31:
-                continue
+            if number % 100 == 0:
+                print("بررسی:", number, "/", len(jobs))
 
-            today = float(rows[0].get("qTotTran5J", 0) or 0)
-            previous = [
-                float(x.get("qTotTran5J", 0) or 0)
-                for x in rows[1:31]
-            ]
+    results.sort(
+        key=lambda x: (
+            x["net_real_money"],
+            x["buyer_power"]
+        ),
+        reverse=True
+    )
 
-            avg = sum(previous) / len(previous)
-            if avg <= 0:
-                continue
-
-            ratio = today / avg
-
-            c = client_map.get(str(code))
-            if not c:
-                continue
-
-            buy = float(c.get("buy_I_Volume", 0) or 0)
-            sell = float(c.get("sell_I_Volume", 0) or 0)
-            buy_count = float(c.get("buy_CountI", 0) or 0)
-            sell_count = float(c.get("sell_CountI", 0) or 0)
-
-            money = buy - sell
-
-            power = 0
-            if buy_count > 0 and sell_count > 0 and sell > 0:
-                power = (buy / buy_count) / (sell / sell_count)
-
-            if ratio >= 1.5 and money > 0 and power >= 1:
-                results.append({
-                    "symbol": str(item.get("lVal18AFC", code)),
-                    "volume_ratio": round(ratio, 2),
-                    "net_real_money": round(money),
-                    "buyer_power": round(power, 2),
-                    "money_type": "حجم خالص حقیقی، نه ارزش ریالی"
-                })
-
-            time.sleep(0.3)
-
-        except Exception as e:
-            print("خطا در نماد", code, str(e))
+    output = {
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "scanned": len(instruments),
+        "matched": len(results),
+        "errors": errors,
+        "stocks": results
+    }
 
     with open("data.json", "w", encoding="utf-8") as f:
-        json.dump(
-            {"stocks": results},
-            f,
-            ensure_ascii=False,
-            indent=2
-        )
+        json.dump(output, f, ensure_ascii=False, indent=2)
 
-    print("تعداد نمادهای پیدا شده:", len(results))
-    print("فایل data.json ساخته شد.")
+    print("اسکن تمام شد.")
+    print("تعداد بررسی شده:", len(instruments))
+    print("تعداد نمادهای واجد شرایط:", len(results))
+    print("تعداد خطاها:", errors)
 
 if __name__ == "__main__":
     main()
