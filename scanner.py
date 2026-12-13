@@ -26,25 +26,6 @@ def get_json(url):
             time.sleep(2 * (attempt + 1))
 
 
-# بررسی ساختار واقعی پاسخ بازار
-print("========== API TEST ==========")
-
-try:
-    test = get_json(BASE + "/ClosingPrice/GetMarketWatch")
-
-    print("TYPE:", type(test).__name__)
-
-    if isinstance(test, dict):
-        print("KEYS:", list(test.keys()))
-
-    print("SAMPLE:", str(test)[:1500])
-
-except Exception as error:
-    print("API TEST ERROR:", repr(error))
-
-print("========== END API TEST ==========")
-
-
 def find_records(obj):
     found = []
 
@@ -67,10 +48,19 @@ def find_records(obj):
 
 
 def get_symbol(item):
-    for key in ("lVal18AFC", "lVal30", "lVal18", "lVal14"):
+    for key in (
+        "lVal18AFC",
+        "lVal30",
+        "lVal18",
+        "lVal14",
+        "lva",
+        "lvc"
+    ):
         value = item.get(key)
-        if value:
+
+        if value and str(value).strip():
             return str(value).strip()
+
     return ""
 
 
@@ -95,8 +85,13 @@ def load_history(item):
 
         today = rows[0]
 
-        today_volume = float(today.get("qTotTran5J", 0) or 0)
-        turnover = float(today.get("qTotCap", 0) or 0)
+        today_volume = float(
+            today.get("qTotTran5J", 0) or 0
+        )
+
+        turnover = float(
+            today.get("qTotCap", 0) or 0
+        )
 
         if today_volume <= 0 or turnover <= 0:
             return None
@@ -120,7 +115,9 @@ def load_history(item):
             "average_volume": average_volume,
             "volume_ratio": today_volume / average_volume,
             "turnover": turnover,
-            "closing_price": float(today.get("pClosing", 0) or 0)
+            "closing_price": float(
+                today.get("pClosing", 0) or 0
+            )
         }
 
     except Exception as error:
@@ -131,6 +128,7 @@ def load_history(item):
 
 
 def add_client_metrics(candidate, client_map):
+
     client = client_map.get(candidate["code"])
 
     if not client:
@@ -145,7 +143,10 @@ def add_client_metrics(candidate, client_map):
     if buy_count <= 0 or sell_count <= 0 or sell <= 0:
         return None
 
-    buyer_power = (buy / buy_count) / (sell / sell_count)
+    buyer_power = (
+        (buy / buy_count) / (sell / sell_count)
+    )
+
     net_volume = buy - sell
 
     if net_volume <= 0:
@@ -166,7 +167,9 @@ def add_client_metrics(candidate, client_map):
         "symbol": candidate["symbol"],
         "insCode": candidate["code"],
         "date": candidate["date"],
-        "volume_ratio": round(candidate["volume_ratio"], 2),
+        "volume_ratio": round(
+            candidate["volume_ratio"], 2
+        ),
         "net_real_volume": round(net_volume),
         "net_real_money": round(net_money, 3),
         "buyer_power": round(buyer_power, 2),
@@ -175,17 +178,25 @@ def add_client_metrics(candidate, client_map):
 
 
 def main():
+
     print("دریافت فهرست بازار...")
 
-    market = get_json(BASE + "/ClosingPrice/GetMarketWatch")
+    market = get_json(
+        BASE + "/ClosingPrice/GetMarketWatch"
+    )
 
     records = find_records(market)
 
-    print("تعداد رکوردهای استخراج‌شده:", len(records))
+    print("تعداد رکوردهای استخراج شده:", len(records))
+
+    if records:
+        print("کلیدهای اولین رکورد:", list(records[0].keys()))
+        print("نمونه نام نماد:", get_symbol(records[0]))
 
     unique = {}
 
     for item in records:
+
         code = str(item.get("insCode", ""))
         symbol = get_symbol(item)
 
@@ -200,18 +211,25 @@ def main():
     candidates = []
     errors = 0
 
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+    with ThreadPoolExecutor(
+        max_workers=WORKERS
+    ) as pool:
+
         jobs = [
             pool.submit(load_history, item)
             for item in instruments
         ]
 
-        for number, job in enumerate(as_completed(jobs), 1):
+        for number, job in enumerate(
+            as_completed(jobs), 1
+        ):
+
             try:
                 result = job.result()
 
                 if result and "error" in result:
                     errors += 1
+
                 elif result:
                     candidates.append(result)
 
@@ -220,7 +238,12 @@ def main():
                 print("خطا:", error)
 
             if number % 100 == 0:
-                print("بررسی:", number, "/", len(jobs))
+                print(
+                    "بررسی:",
+                    number,
+                    "/",
+                    len(jobs)
+                )
 
     candidates.sort(
         key=lambda row: row["turnover"],
@@ -229,12 +252,15 @@ def main():
 
     selected = candidates[:MAX_SYMBOLS]
 
-    print("نمادهای فعال:", len(candidates))
+    print("نمادهای دارای سابقه:", len(candidates))
     print("نمادهای منتخب:", len(selected))
 
     print("دریافت اطلاعات حقیقی و حقوقی...")
 
-    clients_data = get_json(BASE + "/ClientType/GetClientTypeAll")
+    clients_data = get_json(
+        BASE + "/ClientType/GetClientTypeAll"
+    )
+
     clients = find_records(clients_data)
 
     client_map = {
@@ -246,7 +272,11 @@ def main():
     results = []
 
     for candidate in selected:
-        result = add_client_metrics(candidate, client_map)
+
+        result = add_client_metrics(
+            candidate,
+            client_map
+        )
 
         if result:
             results.append(result)
@@ -260,7 +290,9 @@ def main():
     )
 
     output = {
-        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "updated_at": time.strftime(
+            "%Y-%m-%d %H:%M:%S"
+        ),
         "universe_found": len(instruments),
         "active_with_history": len(candidates),
         "selected_for_scan": len(selected),
@@ -268,12 +300,24 @@ def main():
         "scanned": len(selected),
         "matched": len(results),
         "errors": errors,
-        "selection_method": "۷۰۰ نماد فعال با بیشترین ارزش معاملات روز",
+        "selection_method": (
+            "۷۰۰ نماد دارای بیشترین ارزش معاملات"
+        ),
         "stocks": results
     }
 
-    with open("data.json", "w", encoding="utf-8") as file:
-        json.dump(output, file, ensure_ascii=False, indent=2)
+    with open(
+        "data.json",
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        json.dump(
+            output,
+            file,
+            ensure_ascii=False,
+            indent=2
+        )
 
     print("اسکن تمام شد.")
     print("نمادهای منتخب:", len(selected))
