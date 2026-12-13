@@ -2,12 +2,16 @@
 import json
 import re
 import time
+import os
 import urllib.request
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 BASE = "https://cdn.tsetmc.com/api"
 MAX_SYMBOLS = 700
-WORKERS = 8
+WORKERS = 16
+TIMEOUT = 12
+RETRIES = 1
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
@@ -16,28 +20,58 @@ HEADERS = {
 }
 
 
+def log(*args):
+    print(*args, flush=True)
+
+
 def get_json(url):
-    for attempt in range(3):
+    last_error = None
+
+    for attempt in range(RETRIES + 1):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read().decode("utf-8"))
-        except Exception:
-            if attempt == 2:
-                raise
-            time.sleep(2 * (attempt + 1))
+
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+                return json.loads(response.read().decode("utf-8"))
+
+        except Exception as error:
+            last_error = error
+            if attempt < RETRIES:
+                time.sleep(0.7)
+
+    raise last_error
 
 
-def get_list(data, key):
-    if isinstance(data, dict):
-        value = data.get(key, [])
-        return value if isinstance(value, list) else []
-    return data if isinstance(data, list) else []
+def find_records(data, required_fields):
+    """پیدا کردن فهرست رکوردها بدون وابستگی به نام کلید API."""
+
+    found = []
+
+    def walk(obj):
+        if isinstance(obj, dict):
+            for value in obj.values():
+                walk(value)
+
+        elif isinstance(obj, list):
+            if obj and isinstance(obj[0], dict):
+                sample = obj[:10]
+                if any(
+                    all(field in row for field in required_fields)
+                    for row in sample
+                ):
+                    found.extend(obj)
+                    return
+
+            for value in obj:
+                walk(value)
+
+    walk(data)
+    return found
 
 
 def number(value):
     try:
-        return float(value or 0)
+        return float(str(value or 0).replace(",", ""))
     except (ValueError, TypeError):
         return 0.0
 
@@ -52,21 +86,15 @@ def get_symbol(item):
 
 
 def is_right_or_option(symbol):
-    """
-    حذف حق‌تقدم و اختیار معامله
-    صندوق‌ها حذف نمی‌شوند.
-    """
     s = re.sub(r"[\u200c\s]+", "", str(symbol or ""))
     s = s.replace("ي", "ی").replace("ك", "ک")
 
-    # اختیار معامله
     if s.startswith("ض"):
         return True
 
     if s.startswith("ط") and re.search(r"\d+$", s):
         return True
 
-    # حق‌تقدم
     if re.search(r"ح\d*$", s):
         return True
 
@@ -74,7 +102,10 @@ def is_right_or_option(symbol):
 
 
 def load_history(item):
-    code = str(item.get("insCode", ""))
+    code = str(item.get("insCode", "")).strip()
+
+    if not code:
+        return {"error": "شناسه خالی"}
 
     try:
         data = get_json(
@@ -82,13 +113,16 @@ def load_history(item):
             + code + "/35"
         )
 
-        rows = get_list(data, "closingPriceDaily")
+        rows = find_records(
+            data,
+            ["dEven", "qTotTran5J", "pClosing"]
+        )
 
         if not rows:
             return None
 
         rows.sort(
-            key=lambda x: int(x.get("dEven", 0) or 0),
+            key=lambda row: int(number(row.get("dEven"))),
             reverse=True
         )
 
@@ -101,7 +135,7 @@ def load_history(item):
         turnover = number(today.get("qTotCap"))
         close = number(today.get("pClosing"))
 
-        if volume <= 0 or turnover <= 0 or close <= 0:
+        if volume <= 0 or close <= 0:
             return None
 
         previous = [
@@ -109,7 +143,7 @@ def load_history(item):
             for row in rows[1:31]
         ]
 
-        average = sum(previous) / 30
+        average = sum(previous) / len(previous)
 
         if average <= 0:
             return None
@@ -124,13 +158,21 @@ def load_history(item):
         }
 
     except Exception as error:
-        return {"error": code, "message": str(error)}
+        return {
+            "error": code,
+            "message": str(error)[:150]
+        }
 
 
 def main():
-    print("دریافت فهرست بازار...")
+    start = time.time()
 
-    market_data = get_json(
+    log("شروع اسکن بورس ایران")
+
+    # مرحله اول: دریافت فهرست بازار
+    log("1- دریافت فهرست بازار...")
+
+    market_url = (
         BASE + "/ClosingPrice/GetMarketWatch"
         "?market=0&paperTypes[0]=1&paperTypes[1]=2"
         "&paperTypes[2]=3&paperTypes[3]=4"
@@ -140,89 +182,138 @@ def main():
         "&withBestLimits=false&hEven=0&RefID=0"
     )
 
-    records = get_list(market_data, "marketwatch")
+    market_data = get_json(market_url)
 
-    print("کل رکوردهای بازار:", len(records))
+    records = (
+        market_data.get("marketwatch", [])
+        if isinstance(market_data, dict)
+        else market_data
+    )
 
+    if not isinstance(records, list) or not records:
+        raise RuntimeError(
+            "فهرست بازار خالی است؛ فایل قبلی حفظ شد."
+        )
+
+    log("تعداد رکوردهای بازار:", len(records))
+
+    # مرحله دوم: حذف موارد غیرمجاز و انتخاب 700 نماد
     unique = {}
     excluded = 0
 
     for item in records:
         code = str(item.get("insCode", "")).strip()
         symbol = get_symbol(item)
-        turnover = number(item.get("qtc"))
 
-        if turnover <= 0:
-            turnover = number(item.get("qTotCap"))
+        turnover = number(
+            item.get("qtc") or item.get("qTotCap")
+        )
 
         if not code or not symbol or turnover <= 0:
             continue
 
-        # حذف حق‌تقدم و اختیار معامله
         if is_right_or_option(symbol):
             excluded += 1
             continue
 
-        # صندوق‌ها در فهرست باقی می‌مانند
         item["_turnover"] = turnover
         unique[code] = item
 
     instruments = list(unique.values())
 
-    print("حق‌تقدم و اختیار حذف‌شده:", excluded)
-    print("نمادهای باقی‌مانده:", len(instruments))
-
-    # انتخاب ۷۰۰ نماد با بیشترین ارزش معاملات
     instruments.sort(
-        key=lambda x: x["_turnover"],
+        key=lambda item: item["_turnover"],
         reverse=True
     )
 
     selected = instruments[:MAX_SYMBOLS]
 
-    print("نمادهای منتخب:", len(selected))
-    print("دریافت سابقه معاملات...")
+    log("حق‌تقدم و اختیار حذف‌شده:", excluded)
+    log("نمادهای باقی‌مانده:", len(instruments))
+    log("نمادهای منتخب:", len(selected))
+
+    if not selected:
+        raise RuntimeError(
+            "نماد منتخب وجود ندارد؛ فایل قبلی حفظ شد."
+        )
+
+    # مرحله سوم: دریافت تاریخچه به صورت موازی
+    log("2- دریافت تاریخچه معاملات...")
 
     candidates = []
     errors = 0
+    completed = 0
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        jobs = [
+        futures = [
             pool.submit(load_history, item)
             for item in selected
         ]
 
-        for i, job in enumerate(as_completed(jobs), 1):
+        for future in as_completed(futures):
+            completed += 1
+
             try:
-                result = job.result()
+                result = future.result()
 
                 if result and "error" in result:
                     errors += 1
+
                 elif result:
                     candidates.append(result)
 
-            except Exception as error:
+            except Exception:
                 errors += 1
-                print("خطا:", error)
 
-            if i % 100 == 0:
-                print("بررسی سابقه:", i, "/", len(selected))
+            if completed % 50 == 0 or completed == len(selected):
+                elapsed = int(time.time() - start)
+                log(
+                    "پیشرفت:",
+                    completed,
+                    "/",
+                    len(selected),
+                    "| دارای سابقه:",
+                    len(candidates),
+                    "| خطا:",
+                    errors,
+                    "| زمان:",
+                    elapsed,
+                    "ثانیه"
+                )
 
-    print("نمادهای دارای سابقه:", len(candidates))
-    print("دریافت اطلاعات حقیقی و حقوقی...")
+    log("3- دریافت اطلاعات حقیقی و حقوقی...")
 
+    # مرحله چهارم: دریافت یک‌باره اطلاعات مشتریان
     client_data = get_json(
         BASE + "/ClientType/GetClientTypeAll"
     )
 
-    clients = get_list(client_data, "clientTypeAllDto")
+    clients = find_records(
+        client_data,
+        [
+            "buy_I_Volume",
+            "sell_I_Volume",
+            "buy_CountI",
+            "sell_CountI"
+        ]
+    )
 
-    client_map = {
-        str(row.get("insCode")): row
-        for row in clients
-        if row.get("insCode") is not None
-    }
+    if not clients:
+        raise RuntimeError(
+            "ساختار اطلاعات حقیقی و حقوقی شناسایی نشد؛ "
+            "فایل قبلی حفظ شد."
+        )
 
+    client_map = {}
+
+    for row in clients:
+        code = str(row.get("insCode", "")).strip()
+        if code:
+            client_map[code] = row
+
+    log("تعداد اطلاعات حقیقی/حقوقی:", len(client_map))
+
+    # مرحله پنجم: محاسبه فیلترها
     results = []
 
     for stock in candidates:
@@ -239,7 +330,10 @@ def main():
         if min(buy_count, sell_count, sell) <= 0:
             continue
 
-        buyer_power = (buy / buy_count) / (sell / sell_count)
+        buyer_power = (
+            (buy / buy_count) / (sell / sell_count)
+        )
+
         net_volume = buy - sell
 
         if net_volume <= 0:
@@ -268,38 +362,48 @@ def main():
         })
 
     results.sort(
-        key=lambda x: (
-            x["net_real_money"],
-            x["buyer_power"]
+        key=lambda row: (
+            row["net_real_money"],
+            row["buyer_power"]
         ),
         reverse=True
     )
 
+    # مرحله ششم: ذخیره امن خروجی
     output = {
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "universe_found": len(instruments),
         "active_with_history": len(candidates),
         "selected_for_scan": len(selected),
         "max_symbols": MAX_SYMBOLS,
-        "scanned": len(selected),
+        "scanned": completed,
         "matched": len(results),
         "errors": errors,
         "excluded_rights_and_options": True,
         "funds_included": True,
-        "selection_method": "۷۰۰ نماد با بیشترین ارزش معاملات؛ حذف حق‌تقدم و اختیار معامله؛ حفظ صندوق‌ها",
+        "workers": WORKERS,
+        "elapsed_seconds": round(time.time() - start),
+        "selection_method": (
+            "700 نماد با بیشترین ارزش معاملات؛ "
+            "حفظ صندوق‌ها؛ حذف حق‌تقدم و اختیار"
+        ),
         "stocks": results
     }
 
-    with open("data.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, ensure_ascii=False, indent=2)
+    temporary_file = "data.tmp"
 
-    print("--------------------------------")
-    print("اسکن تمام شد")
-    print("نمادهای بازار:", len(instruments))
-    print("نمادهای منتخب:", len(selected))
-    print("دارای سابقه:", len(candidates))
-    print("واجد شرایط:", len(results))
-    print("خطاها:", errors)
+    with open(temporary_file, "w", encoding="utf-8") as file:
+        json.dump(output, file, ensure_ascii=False, indent=2)
+
+    os.replace(temporary_file, "data.json")
+
+    log("--------------------------------")
+    log("اسکن تمام شد")
+    log("نمادهای منتخب:", len(selected))
+    log("دارای سابقه:", len(candidates))
+    log("واجد شرایط:", len(results))
+    log("خطاها:", errors)
+    log("زمان کل:", round(time.time() - start), "ثانیه")
 
 
 if __name__ == "__main__":
